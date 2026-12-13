@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#07111f">
+<meta name="description" content="ROAD RUSH - a smooth mobile single-player racing game.">
+<link rel="manifest" href="manifest.webmanifest">
+<title>ROAD RUSH</title>
+<style>
+:root{color-scheme:dark;--cyan:#42e8ff;--panel:rgba(5,13,25,.72)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#07111f;font-family:system-ui,Arial,sans-serif;touch-action:none}
+canvas{display:block;width:100vw;height:100vh}
+#hud{position:fixed;inset:0;pointer-events:none;color:#fff}
+.top{position:absolute;top:max(12px,env(safe-area-inset-top));left:14px;right:14px;display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.panel{background:var(--panel);border:1px solid rgba(255,255,255,.15);border-radius:15px;padding:9px 13px;backdrop-filter:blur(8px);box-shadow:0 8px 25px #0005}
+.brand{font-weight:950;letter-spacing:2px;color:var(--cyan);font-size:14px}
+.stat{font-size:12px;color:#b8c9d8}.value{font-size:20px;font-weight:850;line-height:1.2;font-variant-numeric:tabular-nums}
+#speed{font-size:26px;color:#fff}#speed small{font-size:10px;color:#a8bdcd}
+#controls{position:fixed;bottom:max(20px,env(safe-area-inset-bottom));left:0;right:0;display:flex;justify-content:space-between;align-items:flex-end;padding:0 18px;pointer-events:none}
+.group{display:flex;gap:12px;align-items:flex-end;pointer-events:auto}
+.ctrl{width:68px;height:68px;border-radius:22px;border:1px solid #ffffff55;background:linear-gradient(145deg,#263d56dd,#091725ee);color:white;font-size:25px;font-weight:800;box-shadow:0 8px 18px #0008;display:grid;place-items:center;user-select:none}
+.ctrl:active,.ctrl.down{background:linear-gradient(145deg,#24b9d1,#08718c);transform:scale(.96)}
+.ctrl.small{width:58px;height:58px;font-size:19px}
+#nitro{color:#75f4ff;border-color:#42e8ff88}
+#overlay{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:22px;background:linear-gradient(180deg,#020812aa,#020812dd);color:white}
+.dialog{width:min(420px,100%);padding:26px 22px;border:1px solid #ffffff2b;border-radius:25px;background:linear-gradient(145deg,#14283c,#07111e);box-shadow:0 24px 70px #000b;text-align:center}
+h1{font-size:34px;letter-spacing:3px;margin:0;color:var(--cyan);font-weight:1000}
+.sub{color:#a9bdcc;font-size:13px;margin:8px 0 22px}
+button.start{border:0;border-radius:14px;padding:15px 28px;background:linear-gradient(90deg,#00b9d5,#4cecff);color:#00121b;font-size:16px;font-weight:900;letter-spacing:1px;width:100%;margin-top:10px}
+.hint{font-size:12px;color:#93a9ba;line-height:1.6;margin-top:16px}
+.hidden{display:none!important}
+#toast{position:fixed;top:20%;left:50%;transform:translateX(-50%);padding:9px 15px;background:#061523dd;border:1px solid #42e8ff66;border-radius:20px;color:#fff;font-size:12px;opacity:0;transition:opacity .2s;pointer-events:none}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud">
+ <div class="top">
+  <div class="panel"><div class="brand">ROAD RUSH</div><div class="stat">DISTANCE</div><div class="value" id="distance">0 m</div></div>
+  <div class="panel" style="text-align:right"><div class="stat">SPEED</div><div class="value" id="speed">0 <small>KM/H</small></div><div class="stat">BEST: <span id="best">0</span> m</div></div>
+ </div>
+</div>
+<div id="controls">
+ <div class="group">
+  <button class="ctrl" id="left" aria-label="Steer left">◀</button>
+  <button class="ctrl" id="right" aria-label="Steer right">▶</button>
+ </div>
+ <div class="group">
+  <button class="ctrl small" id="nitro" aria-label="Nitro boost">⚡</button>
+  <button class="ctrl" id="brake" aria-label="Brake">▼</button>
+  <button class="ctrl" id="gas" aria-label="Accelerate">▲</button>
+ </div>
+</div>
+<div id="overlay">
+ <div class="dialog">
+  <h1>ROAD RUSH</h1>
+  <div class="sub">HIGHWAY DRIVE • SINGLE PLAYER</div>
+  <p>Race through traffic, avoid collisions and beat your distance record.</p>
+  <button class="start" id="start">START ENGINE</button>
+  <div class="hint">◀ ▶ Steer &nbsp; • &nbsp; ▲ Accelerate<br>▼ Brake &nbsp; • &nbsp; ⚡ Nitro boost<br><br>Tip: Add this game to your home screen from your browser menu.</div>
+ </div>
+</div>
+<div id="toast">NITRO BOOST!</div>
+<script>
+(()=>{
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+const $=id=>document.getElementById(id);
+let W=0,H=0,dpr=1, running=false, gameOver=false, last=0, time=0;
+let playerX=0, speed=0, distance=0, score=0, spawn=0, nitro=100, shake=0;
+let traffic=[], particles=[], keys={left:false,right:false,gas:false,brake:false,nitro:false};
+let best=Number(localStorage.getItem('roadrush-best')||0);
+$('best').textContent=best;
+function resize(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;canvas.width=W*dpr;canvas.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0)}
+addEventListener('resize',resize);resize();
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+function roadAt(y){
+ const horizon=H*.31, p=clamp((y-horizon)/(H-horizon),0,1);
+ const curve=Math.sin(time*.00035)*.10 + Math.sin(time*.00017+1)*.06;
+ const center=W*.5 + curve*W*(p*p);
+ const half=W*(.09+.42*p);
+ return {center,half,p};
+}
+function poly(points,fill){ctx.fillStyle=fill;ctx.beginPath();ctx.moveTo(points[0][0],points[0][1]);for(let i=1;i<points.length;i++)ctx.lineTo(points[i][0],points[i][1]);ctx.closePath();ctx.fill()}
+function drawBackground(){
+ const sky=ctx.createLinearGradient(0,0,0,H*.55);sky.addColorStop(0,'#07162b');sky.addColorStop(.7,'#23617a');sky.addColorStop(1,'#f2a66d');ctx.fillStyle=sky;ctx.fillRect(0,0,W,H);
+ // distant sun and layered hills
+ ctx.fillStyle='#ffd18b';ctx.globalAlpha=.8;ctx.beginPath();ctx.arc(W*.78,H*.25,Math.min(W,H)*.055,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1;
+ poly([[0,H*.42],[W*.12,H*.29],[W*.25,H*.4],[W*.42,H*.27],[W*.6,H*.41],[W*.8,H*.3],[W,H*.4],[W,H*.6],[0,H*.6]],'#24465a');
+ poly([[0,H*.48],[W*.18,H*.37],[W*.33,H*.47],[W*.55,H*.35],[W*.76,H*.48],[W,H*.36],[W,H*.65],[0,H*.65]],'#18394a');
+ ctx.fillStyle='#245d42';ctx.fillRect(0,H*.48,W,H*.52);
+}
+function drawRoad(){
+ const top=H*.31, bottom=H+20, a=roadAt(top), b=roadAt(bottom);
+ poly([[a.center-a.half,top],[a.center+a.half,top],[b.center+b.half,bottom],[b.center-b.half,bottom]],'#343c46');
+ // shoulders
+ poly([[a.center-a.half-8,top],[a.center-a.half,top],[b.center-b.half,bottom],[b.center-b.half-24,bottom]],'#d5d2c5');
+ poly([[a.center+a.half,top],[a.center+a.half+8,top],[b.center+b.half+24,bottom],[b.center+b.half,bottom]],'#d5d2c5');
+ // road texture bands
+ for(let i=0;i<42;i++){let p=((i/42+time*.00022* (speed/170))%1);let y=top+p*(H-top);let r=roadAt(y);let w=1+p*2;ctx.fillStyle=i%2?'#ffffff08':'#00000008';ctx.fillRect(r.center-r.half,y,w,r.half*2)}
+ // lane markers
+ for(let lane=1;lane<=2;lane++){
+  for(let i=0;i<13;i++){let p=((i/13+time*.00055*(speed/170))%1);let y=top+p*(H-top);let r=roadAt(y);let x=r.center-r.half+(r.half*2)*(lane/3);let len=5+p*30;ctx.fillStyle='#f6f2dc';ctx.fillRect(x-2,y,len*.18,len)}
+ }
+}
+function drawTree(x,y,s){
+ ctx.fillStyle='#102d27';ctx.fillRect(x-s*.07,y-s*.35,s*.14,s*.42);
+ ctx.fillStyle='#174d3b';ctx.beginPath();ctx.arc(x,y-s*.48,s*.28,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle='#26724e';ctx.beginPath();ctx.arc(x-s*.1,y-s*.57,s*.18,0,Math.PI*2);ctx.fill();
+}
+function drawScenery(){
+ for(let i=0;i<18;i++){let p=((i/18+time*.00012*(speed/170))%1);let y=H*.31+p*H*.75;let r=roadAt(y);let s=12+p*50;drawTree(r.center-r.half-s*.8,y,s);drawTree(r.center+r.half+s*.8,y,s)}
+}
+function roundedRect(x,y,w,h,r,color){ctx.fillStyle=color;ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fill()}
+function drawCar(x,y,w,h,color,isPlayer=false){
+ ctx.save();ctx.translate(x,y);
+ // soft shadow
+ ctx.fillStyle='#0008';ctx.beginPath();ctx.ellipse(0,h*.42,w*.65,h*.13,0,0,Math.PI*2);ctx.fill();
+ // wheels
+ roundedRect(-w*.57,-h*.18,w*.18,h*.38,4,'#090d13');roundedRect(w*.39,-h*.18,w*.18,h*.38,4,'#090d13');
+ // body
+ poly([[-w*.48,h*.32],[-w*.55,-h*.12],[-w*.34,-h*.42],[-w*.22,-h*.52],[w*.22,-h*.52],[w*.34,-h*.42],[w*.55,-h*.12],[w*.48,h*.32]],color);
+ // roof / glass
+ poly([[-w*.31,-h*.22],[-w*.2,-h*.43],[w*.2,-h*.43],[w*.31,-h*.22]],isPlayer?'#173e50':'#182c3c');
+ ctx.fillStyle='#b9eaffaa';ctx.fillRect(-w*.19,-h*.405,w*.38,h*.025);
+ // highlights
+ ctx.strokeStyle='#ffffff66';ctx.lineWidth=Math.max(1,w*.025);ctx.beginPath();ctx.moveTo(-w*.43,-h*.1);ctx.lineTo(-w*.32,-h*.38);ctx.stroke();
+ ctx.fillStyle=isPlayer?'#e9fbff':'#ffe5a0';ctx.fillRect(-w*.39,h*.17,w*.17,h*.07);ctx.fillRect(w*.22,h*.17,w*.17,h*.07);
+ if(isPlayer){ctx.fillStyle='#ff334d';ctx.fillRect(-w*.4,h*.28,w*.18,h*.06);ctx.fillRect(w*.22,h*.28,w*.18,h*.06)}
+ ctx.restore();
+}
+function spawnCar(){
+ const lane=Math.floor(Math.random()*3)-1;
+ traffic.push({lane,y:H*.31-40,color:['#e84b4b','#e6a23c','#d8e0e8','#885de8','#28a8a0'][Math.floor(Math.random()*5)],speed:.45+Math.random()*.35});
+}
+function drawTraffic(dt){
+ for(let i=traffic.length-1;i>=0;i--){
+  let c=traffic[i];c.y+=(100+speed*c.speed)*dt;
+  let r=roadAt(c.y), x=r.center+c.lane*r.half*.57, scale=.35+r.p*.8,w=36*scale,h=70*scale;
+  drawCar(x,c.y,w,h,c.color);
+  let px=roadAt(H*.82).center+playerX*roadAt(H*.82).half*.72;
+  if(c.y>H*.68&&c.y<H*.91&&Math.abs(x-px)<w*.55+22&&Math.abs(c.y-H*.82)<h*.55+35){crash();return}
+  if(c.y>H+100)traffic.splice(i,1);
+ }
+}
+function drawPlayer(){
+ let r=roadAt(H*.82),x=r.center+playerX*r.half*.72;
+ drawCar(x,H*.82,Math.min(66,W*.16),Math.min(126,H*.19),'#0ba9d0',true);
+ if(keys.nitro&&nitro>0&&speed>80){
+  for(let i=0;i<3;i++){ctx.fillStyle=i%2?'#5cecff':'#ffcf69';ctx.globalAlpha=.7;ctx.beginPath();ctx.moveTo(x-15+i*15,H*.82+55);ctx.lineTo(x-10+i*15,H*.82+95+Math.random()*20);ctx.lineTo(x-4+i*15,H*.82+55);ctx.fill()}ctx.globalAlpha=1;
+ }
+}
+function crash(){if(!running)return;running=false;gameOver=true;shake=14;if(distance>best){best=Math.floor(distance);localStorage.setItem('roadrush-best',best);$('best').textContent=best}$('overlay').classList.remove('hidden');$('overlay').querySelector('h1').textContent='CRASH!';$('overlay').querySelector('.sub').textContent='DISTANCE: '+Math.floor(distance)+' M';$('start').textContent='RACE AGAIN'}
+function update(dt){
+ time+=dt*1000;
+ let accel=keys.gas?190:95;if(keys.brake)accel=-270;
+ if(keys.nitro&&nitro>0&&speed>20){speed+=270*dt;nitro=Math.max(0,nitro-34*dt)}else{nitro=Math.min(100,nitro+7*dt)}
+ speed=clamp(speed+accel*dt,0,keys.nitro?285:220);
+ let steer=(keys.right?1:0)-(keys.left?1:0);playerX=clamp(playerX+steer*dt*(1.9+speed/130),-1.12,1.12);
+ if(Math.abs(playerX)>1.02&&speed>70){speed=Math.max(0,speed-100*dt)}
+ distance+=speed*dt*.055;score=Math.floor(distance);
+ spawn-=dt;if(spawn<=0){spawnCar();spawn=Math.max(.48,1.5-speed/260)}
+ $('distance').textContent=Math.floor(distance)+' m';$('speed').innerHTML=Math.round(speed)+' <small>KM/H</small>';
+}
+function render(dt){
+ ctx.save();if(shake>0){ctx.translate((Math.random()-.5)*shake,(Math.random()-.5)*shake);shake*=.88}
+ drawBackground();drawScenery();drawRoad();
+ if(running||gameOver){drawTraffic(dt);drawPlayer()}
+ // subtle vignette
+ const g=ctx.createRadialGradient(W/2,H/2,H*.2,W/2,H/2,H*.85);g.addColorStop(0,'#0000');g.addColorStop(1,'#02071366');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+ ctx.restore();
+}
+function loop(ts){let dt=Math.min((ts-last)/1000||0,.035);last=ts;if(running)update(dt);render(dt);requestAnimationFrame(loop)}
+requestAnimationFrame(loop);
+function start(){traffic=[];playerX=0;speed=0;distance=0;nitro=100;spawn=.8;running=true;gameOver=false;$('overlay').classList.add('hidden')}
+$('start').addEventListener('click',start);
+function bind(id,key){let el=$(id);const down=e=>{e.preventDefault();keys[key]=true;el.classList.add('down')};const up=e=>{e.preventDefault();keys[key]=false;el.classList.remove('down')};el.addEventListener('pointerdown',down);['pointerup','pointercancel','pointerleave'].forEach(n=>el.addEventListener(n,up))}
+bind('left','left');bind('right','right');bind('gas','gas');bind('brake','brake');bind('nitro','nitro');
+addEventListener('keydown',e=>{if(e.key==='ArrowLeft'||e.key==='a')keys.left=true;if(e.key==='ArrowRight'||e.key==='d')keys.right=true;if(e.key==='ArrowUp'||e.key==='w')keys.gas=true;if(e.key==='ArrowDown'||e.key==='s')keys.brake=true;if(e.key===' ')keys.nitro=true});
+addEventListener('keyup',e=>{if(e.key==='ArrowLeft'||e.key==='a')keys.left=false;if(e.key==='ArrowRight'||e.key==='d')keys.right=false;if(e.key==='ArrowUp'||e.key==='w')keys.gas=false;if(e.key==='ArrowDown'||e.key==='s')keys.brake=false;if(e.key===' ')keys.nitro=false});
+let sx=0;canvas.addEventListener('pointerdown',e=>{sx=e.clientX});canvas.addEventListener('pointermove',e=>{if(e.buttons&&running){let dx=e.clientX-sx;sx=e.clientX;playerX=clamp(playerX+dx/W*1.7,-1.12,1.12)}});
+if('serviceWorker' in navigator && location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js').catch(()=>{});
+})();
+</script>
+</body>
+</html>

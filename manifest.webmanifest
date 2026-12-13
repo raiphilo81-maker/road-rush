@@ -1,0 +1,11 @@
+{
+  "name": "ROAD RUSH - Highway Racing",
+  "short_name": "ROAD RUSH",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#07111f",
+  "theme_color": "#07111f",
+  "description": "A single-player mobile highway racing game."
+}
